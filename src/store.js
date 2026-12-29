@@ -1,0 +1,61 @@
+// Wardrobe lives only on this device (IndexedDB). Nothing is uploaded anywhere.
+const DB = 'my-closet', STORE = 'items';
+const open = () => new Promise((res, rej) => {
+  const r = indexedDB.open(DB, 1);
+  r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'id' });
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+async function tx(mode, fn) {
+  const db = await open();
+  return new Promise((res, rej) => {
+    const t = db.transaction(STORE, mode);
+    const out = fn(t.objectStore(STORE));
+    t.oncomplete = () => { db.close(); res(out?.result); };
+    t.onerror = t.onabort = () => { db.close(); rej(t.error); };
+  });
+}
+export const loadItems = () => tx('readonly', s => s.getAll());
+export const putItem = item => tx('readwrite', s => s.put(item));
+export const deleteItem = id => tx('readwrite', s => s.delete(id));
+export const putMany = items => tx('readwrite', s => { items.forEach(i => s.put(i)); });
+
+export function parsePack(text) {
+  const data = JSON.parse(text);
+  const items = data?.items;
+  const ok = i => i && typeof i.id === 'string' && typeof i.name === 'string' && typeof i.category === 'string'
+    && [i.thumb, i.image].every(u => typeof u === 'string' && u.startsWith('data:image/'));
+  if (data?.app !== 'my-closet' || !Array.isArray(items) || !items.every(ok)) throw new Error('Not a MY CLOSET wardrobe file.');
+  return items.map(i => ({ type: i.category, color: 'Black', warmth: 2, rain: false, seasons: [], occasions: [], ...i }));
+}
+
+export function exportPack(items) {
+  const blob = new Blob([JSON.stringify({ app: 'my-closet', version: 1, items })], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `my-closet-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/** Compress a phone photo into a thumbnail and a display size. */
+export async function processPhoto(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const make = (max, q) => {
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+    const webp = c.toDataURL('image/webp', q);
+    return webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/jpeg', q);
+  };
+  const out = { thumb: make(360, 0.76), image: make(900, 0.8) };
+  bmp.close();
+  return out;
+}
+export const local = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('mc:' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('mc:' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+};

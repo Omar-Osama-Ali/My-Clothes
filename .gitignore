@@ -1,0 +1,6 @@
+node_modules
+dist
+# Private wardrobe data and photos must never be committed to this public repo
+my-closet-*.json
+public/wardrobe.json
+*.heic

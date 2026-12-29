@@ -1,0 +1,25 @@
+# MY CLOSET
+
+A personal, mobile-first wardrobe and outfit picker. React + Vite, no backend.
+
+## Privacy
+This repository is public, so it contains **code and brand assets only**. Clothing photos and the
+wardrobe list are never committed (see `.gitignore`). They are loaded from a private file on your
+phone and stored in that browser (IndexedDB).
+
+## Publish
+1. GitHub → Settings → Pages → Source: **GitHub Actions**.
+2. Actions → "Deploy to GitHub Pages" → Run workflow.
+3. Open `https://omar-osama-ali.github.io/My-Clothes/` on your phone.
+
+## First run
+Tap **Choose wardrobe file** and pick `my-closet-wardrobe.json`. Then Chrome menu → *Add to Home screen*.
+
+## Adding clothes later
+Closet → **Add a new item** (take a photo, pick category, colour, seasons).
+Use **Save a backup file** afterwards: clearing Chrome's site data erases the wardrobe.
+
+## Develop
+`npm install`, `npm run dev`, `npm test`, `npm run build`.
+
+Categories, occasions and colours: `src/config.js`. Outfit rules: `src/engine.js`.
