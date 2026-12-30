@@ -27,7 +27,7 @@ export function Outfit({ items, onOpen, onWash, onReplace, onRemove }) {
     const i = by(slot);
     return i && (
       <button className={`look-${slot}`} onClick={() => onOpen(i)} key={i.id}>
-        <img src={i.image} alt={i.name} decoding="async" />
+        <img src={i.cut || i.image} alt={i.name} decoding="async" />
       </button>
     );
   };
@@ -42,10 +42,8 @@ export function Outfit({ items, onOpen, onWash, onReplace, onRemove }) {
         {items.map(i => (
           <li key={i.id}>
             <button className="key-name" onClick={() => onOpen(i)}><span className="meta">{SLOT_LABEL[slotOf(i)]}</span><strong>{i.name}</strong></button>
-            {onReplace && <>
-              <button className="link" onClick={() => onReplace(slotOf(i))} aria-label={`Replace ${i.name}`}>Replace</button>
-              <button className="link" onClick={() => onRemove(i)} aria-label={`Remove ${i.name}`}>Remove</button>
-            </>}
+            {onReplace && <button className="link" onClick={() => onReplace(slotOf(i))} aria-label={`Replace ${i.name}`}>Replace</button>}
+            {onRemove && <button className="link" onClick={() => onRemove(i)} aria-label={`Remove ${i.name}`}>Remove</button>}
             <Wash item={i} onWash={onWash} />
           </li>
         ))}

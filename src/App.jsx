@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CATEGORIES, COLORS, CONDITIONS, OCCASIONS, SEASONS } from './config.js';
-import { generate, suggestions, explain, order, occasionOk, weatherOk, slotOf, seasonFor, isComplete, SLOTS, SLOT_LABEL } from './engine.js';
+import { generate, suggestions, explain, order, occasionOk, weatherOk, slotOf, seasonFor, isAvailable, isComplete, SLOTS, SLOT_LABEL } from './engine.js';
 import { loadItems, putItem, putMany, deleteItem, parsePack, mergePack, exportPack, processPhoto, local } from './store.js';
 import { fetchWeather } from './weather.js';
 import { Icon, Swatch, Wash, Outfit, OccasionChips, Sheet } from './ui.jsx';
@@ -21,7 +21,7 @@ export default function App() {
   const [build, setBuild] = useState(() => local.get('build', []));
   const [viewing, setViewing] = useState(null);
   const [error, setError] = useState('');
-  const [laundryView, setLaundryView] = useState(false);
+  const [laundryView, setLaundryView] = useState('closet');
   const [toast, setToast] = useState(null);
 
   const refresh = useCallback(() => loadItems().then(setItems).catch(() => { setItems([]); setError('This browser is blocking storage. Turn off private mode and reload.'); }), []);
@@ -37,9 +37,22 @@ export default function App() {
   const saveWeather = w => { const next = { ...w, at: Date.now(), stale: false }; setWeather(next); local.set('weather', next); };
   const ctx = useMemo(() => ({ ...weather, season: season || seasonFor(), occasion }), [weather, season, occasion]);
   const byId = useMemo(() => new Map((items || []).map(i => [i.id, i])), [items]);
-  const buildItems = order(build.map(id => byId.get(id)).filter(i => i && !i.laundry));
-  const available = useMemo(() => (items || []).filter(i => !i.laundry), [items]);
-  const laundry = useMemo(() => (items || []).filter(i => i.laundry), [items]);
+  const buildItems = order(build.map(id => byId.get(id)).filter(i => i && isAvailable(i)));
+  const available = useMemo(() => (items || []).filter(isAvailable), [items]);
+  const laundry = useMemo(() => (items || []).filter(i => i.laundry && !i.review), [items]);
+  const review = useMemo(() => (items || []).filter(i => i.review), [items]);
+  const [saved, setSaved] = useState(() => local.get('saved', []));
+  const keepSaved = list => { setSaved(list); local.set('saved', list); };
+  const saveOutfit = outfit => {
+    const ids = outfit.map(i => i.id);
+    if (!saved.some(s => [...s].sort().join() === [...ids].sort().join())) keepSaved([ids, ...saved].slice(0, 30));
+    setToast({ text: 'Outfit saved. Find it under Build.' });
+  };
+  const keep = async list => { await putMany(list.map(i => ({ ...i, review: false, kept: true }))); await refresh(); };
+  const discard = async item => {
+    if (!confirm(`Delete “${item.name}” from your closet?`)) return false;
+    await deleteItem(item.id); await refresh(); return true;
+  };
 
   // Laundry is a temporary flag on the saved item; nothing is deleted.
   const setLaundry = async (list, value) => {
@@ -65,7 +78,7 @@ export default function App() {
 
   if (items === null) return <main className="loading">Opening your closet…</main>;
 
-  const shared = { items: available, laundry, wash, ctx, weather, saveWeather, season, setSeason, occasion, setOccasion, open: setViewing, go };
+  const shared = { items: available, laundry, review, saveOutfit, wash, ctx, weather, saveWeather, season, setSeason, occasion, setOccasion, open: setViewing, go };
 
   return (
     <>
@@ -76,18 +89,18 @@ export default function App() {
       <main>
         {error && <p className="error" role="alert">{error}</p>}
         {!items.length ? <Welcome importFile={importFile} add={() => setViewing({ isNew: true })} />
-          : tab === 'closet' ? <Closet {...shared} all={items} unwash={unwash} importFile={importFile} view={laundryView} setView={setLaundryView} />
-          : tab === 'build' ? <Builder {...shared} selected={buildItems} setBuild={setBuild} />
+          : tab === 'closet' ? <Closet {...shared} all={items} unwash={unwash} keep={keep} discard={discard} importFile={importFile} view={laundryView} setView={setLaundryView} />
+          : tab === 'build' ? <Builder {...shared} selected={buildItems} setBuild={setBuild} all={items} saved={saved} keepSaved={keepSaved} />
           : tab === 'surprise' ? <Surprise {...shared} setBuild={setBuild} />
-          : <Home {...shared} setBuild={setBuild} showLaundry={() => { setLaundryView(true); go('closet'); }} />}
+          : <Home {...shared} setBuild={setBuild} showLaundry={() => { setLaundryView('laundry'); go('closet'); }} showReview={() => { setLaundryView('review'); go('closet'); }} />}
       </main>
       <nav className="tabs" aria-label="Main">
         {TABS.map(([id, label]) => (
           <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}><Icon name={id} /><span>{label}</span></button>
         ))}
       </nav>
-      {viewing && <ItemSheet key={viewing.id || 'new'} item={viewing} onClose={() => setViewing(null)} onStart={startWith} onSaved={refresh} onWash={wash} onReturn={i => unwash([i])} />}
-      {toast && <div className="toast" role="status"><span>{toast.text}</span><button onClick={() => { toast.undo(); setToast(null); }}>Undo</button></div>}
+      {viewing && <ItemSheet key={viewing.id || 'new'} item={viewing} onClose={() => setViewing(null)} onStart={startWith} onSaved={refresh} onWash={wash} onReturn={i => unwash([i])} onKeep={i => keep([i])} onDelete={discard} />}
+      {toast && <div className="toast" role="status"><span>{toast.text}</span>{toast.undo && <button onClick={() => { toast.undo(); setToast(null); }}>Undo</button>}</div>}
     </>
   );
 }
@@ -179,7 +192,12 @@ function useOutfit(items, ctx, slotName, spread) {
     if (local.get(slotName + ':stamp') !== stamp || !ids.length) { local.set(slotName + ':stamp', stamp); make(); }
     else if (kept.length !== ids.length || gap) make(kept);
   }, [stamp, items]);
-  return [order(ids.map(id => items.find(i => i.id === id)).filter(Boolean)), make];
+  const outfit = order(ids.map(id => items.find(i => i.id === id)).filter(Boolean));
+  const swap = item => {
+    const next = [...outfit.filter(i => slotOf(i) !== slotOf(item)), item].map(i => i.id);
+    local.set(slotName, next); setIds(next);
+  };
+  return [outfit, make, swap];
 }
 
 function Missing({ outfit, ctx }) {
@@ -189,8 +207,9 @@ function Missing({ outfit, ctx }) {
   return <p className="error">Nothing clean in your closet suits this {ctx.occasion ? `${ctx.occasion.toLowerCase()} ` : ''}weather for: {miss.map(s => SLOT_LABEL[s].toLowerCase()).join(', ')}. Change the occasion or weather.</p>;
 }
 
-function Home({ laundry, wash, showLaundry, items, ctx, weather, saveWeather, season, setSeason, occasion, setOccasion, open, go, setBuild }) {
-  const [outfit, again] = useOutfit(items, ctx, 'today', 6);
+function Home({ laundry, review, saveOutfit, showReview, wash, showLaundry, items, ctx, weather, saveWeather, season, setSeason, occasion, setOccasion, open, go, setBuild }) {
+  const [outfit, again, swap] = useOutfit(items, ctx, 'today', 6);
+  const [picking, setPicking] = useState(null);
   const now = new Date();
   return (
     <>
@@ -199,18 +218,22 @@ function Home({ laundry, wash, showLaundry, items, ctx, weather, saveWeather, se
       <WeatherBar {...{ weather, saveWeather, season, setSeason, ctx }} />
       <OccasionChips value={occasion} onChange={setOccasion} />
       <Missing outfit={outfit} ctx={ctx} />
-      <Outfit items={outfit} onOpen={open} onWash={wash} />
+      <Outfit items={outfit} onOpen={open} onWash={wash} onReplace={setPicking} />
       <p className="why">{explain(outfit, ctx)}</p>
       <button className="btn primary" onClick={() => again()}>Generate Another Outfit</button>
+      <button className="btn" onClick={() => saveOutfit(outfit)} disabled={!outfit.length}>Save this outfit</button>
+      {picking && <Picker slot={picking} items={items} current={outfit} ctx={ctx} onPick={swap} onClose={() => setPicking(null)} />}
       <button className="btn" onClick={() => { setBuild(outfit.map(i => i.id)); go('build'); }}>Build My Outfit</button>
       <button className="link center" onClick={() => go('closet')}>Open My Closet · {items.length} items</button>
       {laundry.length > 0 && <button className="link center" onClick={showLaundry}>{laundry.length} in Laundry</button>}
+      {review.length > 0 && <button className="link center" onClick={showReview}>{review.length} waiting for review</button>}
     </>
   );
 }
 
-function Surprise({ wash, items, ctx, weather, saveWeather, season, setSeason, occasion, setOccasion, open, go, setBuild }) {
-  const [outfit, again] = useOutfit(items, ctx, 'surprise', 16);
+function Surprise({ saveOutfit, wash, items, ctx, weather, saveWeather, season, setSeason, occasion, setOccasion, open, go, setBuild }) {
+  const [outfit, again, swap] = useOutfit(items, ctx, 'surprise', 16);
+  const [picking, setPicking] = useState(null);
   return (
     <>
       <h1>Surprise Me</h1>
@@ -218,9 +241,11 @@ function Surprise({ wash, items, ctx, weather, saveWeather, season, setSeason, o
       <WeatherBar {...{ weather, saveWeather, season, setSeason, ctx }} />
       <OccasionChips value={occasion} onChange={setOccasion} />
       <Missing outfit={outfit} ctx={ctx} />
-      <Outfit items={outfit} onOpen={open} onWash={wash} />
+      <Outfit items={outfit} onOpen={open} onWash={wash} onReplace={setPicking} />
       <p className="why">{explain(outfit, ctx)}</p>
       <button className="btn primary" onClick={() => again()}>Surprise Me Again</button>
+      <button className="btn" onClick={() => saveOutfit(outfit)} disabled={!outfit.length}>Save this outfit</button>
+      {picking && <Picker slot={picking} items={items} current={outfit} ctx={ctx} onPick={swap} onClose={() => setPicking(null)} />}
       <button className="btn" onClick={() => { setBuild(outfit.map(i => i.id)); go('build'); }}>Edit in Builder</button>
     </>
   );
@@ -239,7 +264,17 @@ const Card = ({ item, onClick, note, children }) => (
   </div>
 );
 
-function Builder({ wash, items, ctx, occasion, setOccasion, open, selected, setBuild }) {
+const Picker = ({ slot, items, current, ctx, onPick, onClose }) => (
+  <Sheet title={`Choose ${SLOT_LABEL[slot].toLowerCase()}`} onClose={onClose}>
+    <div className="grid">
+      {suggestions(items, current, slot, ctx).map(x => (
+        <Card key={x.item.id} item={x.item} note={x.fits ? '' : 'Not ideal for this weather or occasion'} onClick={() => { onPick(x.item); history.back(); }} />
+      ))}
+    </div>
+  </Sheet>
+);
+
+function Builder({ all, saved, keepSaved, saveOutfit, wash, items, ctx, occasion, setOccasion, open, selected, setBuild }) {
   const [picking, setPicking] = useState(null);
   const put = item => setBuild([...selected.filter(i => slotOf(i) !== slotOf(item)), item].map(i => i.id));
   const remove = item => setBuild(selected.filter(i => i.id !== item.id).map(i => i.id));
@@ -267,49 +302,75 @@ function Builder({ wash, items, ctx, occasion, setOccasion, open, selected, setB
           ))}
         </>
       )}
-      {picking && (
-        <Sheet title={`Choose ${SLOT_LABEL[picking].toLowerCase()}`} onClose={() => setPicking(null)}>
-          <div className="grid">
-            {suggestions(items, selected, picking, ctx).map(x => (
-              <Card key={x.item.id} item={x.item} note={x.fits ? '' : 'Not ideal for this weather or occasion'} onClick={() => { put(x.item); history.back(); }} />
-            ))}
-          </div>
-        </Sheet>
+      {isComplete(selected) && <button className="btn" onClick={() => saveOutfit(selected)}>Save this outfit</button>}
+      {saved.length > 0 && (
+        <section className="saved">
+          <h2>Saved outfits <span className="meta">{saved.length}</span></h2>
+          {saved.map((ids, n) => {
+            const pieces = order(ids.map(id => all.find(i => i.id === id)).filter(Boolean));
+            const away = pieces.filter(i => !isAvailable(i)).length + ids.length - pieces.length;
+            return (
+              <div className="look-row" key={ids.join()}>
+                <button className="look-load" aria-label={`Open saved outfit ${n + 1}`} onClick={() => { setBuild(pieces.filter(isAvailable).map(i => i.id)); scrollTo(0, 0); }}>
+                  {pieces.map(i => <img key={i.id} className={isAvailable(i) ? '' : 'away'} src={i.thumb} alt={i.name} loading="lazy" />)}
+                </button>
+                {away > 0 && <span className="meta">{away} not available</span>}
+                <button className="link" onClick={() => keepSaved(saved.filter((_, k) => k !== n))}>Forget</button>
+              </div>
+            );
+          })}
+        </section>
       )}
+      {picking && <Picker slot={picking} items={items} current={selected} ctx={ctx} onPick={put} onClose={() => setPicking(null)} />}
     </>
   );
 }
 
-function Closet({ all, items, laundry, wash, unwash, view, setView, open, importFile }) {
+function Closet({ all, items, laundry, review, keep, discard, wash, unwash, view, setView, open, importFile }) {
   const [f, setF] = useState({ q: '', category: '', season: '', color: '', occasion: '' });
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const cats = CATEGORIES.filter(c => items.some(i => i.category === c));
-  const colors = Object.keys(COLORS).filter(c => items.some(i => i.color === c));
+  const colors = Object.keys(COLORS).filter(c => items.some(i => i.color === c || i.color2 === c));
   const q = f.q.trim().toLowerCase();
   const shown = items.filter(i =>
     (!f.category || i.category === f.category) && (!f.season || i.seasons.includes(f.season)) &&
-    (!f.color || i.color === f.color) && (!f.occasion || i.occasions.includes(f.occasion)) &&
-    (!q || `${i.name} ${i.type} ${i.category} ${i.color}`.toLowerCase().includes(q)));
+    (!f.color || i.color === f.color || i.color2 === f.color) && (!f.occasion || i.occasions.includes(f.occasion)) &&
+    (!q || `${i.name} ${i.type} ${i.category} ${i.color} ${i.color2 || ''}`.toLowerCase().includes(q)));
   const select = (k, label, options) => (
     <select value={f[k]} onChange={set(k)} aria-label={label}><option value="">{label}</option>{options.map(o => <option key={o}>{o}</option>)}</select>
   );
   return (
     <>
       <div className="title-row">
-        <h1>{view ? 'Laundry' : 'My Closet'}</h1>
+        <h1>{view === 'laundry' ? 'Laundry' : view === 'review' ? 'Review' : 'My Closet'}</h1>
         <button className="add" onClick={() => open({ isNew: true })}>+ Add item</button>
       </div>
+      <p className="meta">{all.length - review.length} items in your wardrobe · {items.length} available · {laundry.length} in laundry</p>
       <div className="switch" role="group" aria-label="Show">
-        <button aria-pressed={!view} onClick={() => setView(false)}>Closet <span className="meta">{items.length}</span></button>
-        <button aria-pressed={view} onClick={() => setView(true)}><Icon name="washer" /> Laundry <span className="meta">{laundry.length}</span></button>
+        <button aria-pressed={view === 'closet'} onClick={() => setView('closet')}>Closet <span className="meta">{items.length}</span></button>
+        <button aria-pressed={view === 'laundry'} onClick={() => setView('laundry')}><Icon name="washer" /> Laundry <span className="meta">{laundry.length}</span></button>
+        {review.length > 0 && <button aria-pressed={view === 'review'} onClick={() => setView('review')}>Review <span className="meta">{review.length}</span></button>}
       </div>
-      {view ? (
+      {view === 'review' ? (
+        <>
+          <p className="lead">{review.length ? 'These were not in your new photo files, so they are not recommended. Keep the ones you still own.' : 'Nothing left to review.'}</p>
+          {review.length > 1 && <button className="btn" onClick={() => keep(review)}>Keep all in Closet</button>}
+          <div className="grid">
+            {review.map(i => (
+              <Card key={i.id} item={i} onClick={() => open(i)} note="Unavailable until reviewed">
+                <button className="return" onClick={() => keep([i])}>Keep in Closet</button>
+                <button className="return danger" onClick={() => discard(i)}>Delete</button>
+              </Card>
+            ))}
+          </div>
+        </>
+      ) : view === 'laundry' ? (
         <>
           {!laundry.length && <p className="lead empty">Nothing in the laundry. Use the washing-machine icon on any item.</p>}
           {laundry.length > 1 && <button className="btn" onClick={() => unwash(laundry)}>Return all to Closet</button>}
           <div className="grid">
             {laundry.map(i => (
-              <Card key={i.id} item={i} onClick={() => open(i)}>
+              <Card key={i.id} item={i} onClick={() => open(i)} note="In laundry">
                 <button className="return" onClick={() => unwash([i])}>Return to Closet</button>
               </Card>
             ))}
@@ -339,6 +400,7 @@ function Closet({ all, items, laundry, wash, unwash, view, setView, open, import
         <h2>Manage</h2>
         <button className="btn" onClick={() => exportPack(all)}>Save a backup file</button>
         <FilePick label="Load a wardrobe or backup file" accept=".json,application/json" onFile={importFile} />
+        <p className="meta">Version {__BUILD__}</p>
       </section>
     </>
   );
@@ -346,16 +408,21 @@ function Closet({ all, items, laundry, wash, unwash, view, setView, open, import
 
 const WARMTH = ['', 'Very light', 'Light', 'Medium', 'Warm', 'Very warm'];
 
-function ItemSheet({ item, onClose, onStart, onSaved, onWash, onReturn }) {
+function ItemSheet({ item, onClose, onStart, onSaved, onWash, onReturn, onKeep, onDelete }) {
   const blank = { name: '', category: 'T-shirts', type: '', color: 'Black', warmth: 2, rain: false, seasons: [...SEASONS], occasions: [] };
   const [d, setD] = useState(item.isNew ? blank : item);
   const [editing, setEditing] = useState(!!item.isNew);
   const [msg, setMsg] = useState('');
-  const set = patch => setD({ ...d, ...patch });
+  const [white, setWhite] = useState(false);
+  const set = patch => setD(prev => ({ ...prev, ...patch }));
   const toggle = (k, v) => set({ [k]: d[k].includes(v) ? d[k].filter(x => x !== v) : [...d[k], v] });
-  const photo = async file => {
-    try { set(await processPhoto(file)); setMsg(''); }
-    catch { setMsg('That photo format could not be read. Use JPG or PNG.'); }
+  // Either version alone is enough; with both, the cut-out is used for outfits.
+  const photo = kind => async file => {
+    try {
+      const { thumb, full } = await processPhoto(file);
+      set(kind === 'cut' ? { cut: full, thumb, image: d.image || full } : { image: full, thumb: d.cut ? d.thumb : thumb });
+      setMsg('');
+    } catch { setMsg('That photo format could not be read. Use PNG or JPG.'); }
   };
   const save = async () => {
     if (!d.image) return setMsg('Add a photo first.');
@@ -366,25 +433,27 @@ function ItemSheet({ item, onClose, onStart, onSaved, onWash, onReturn }) {
       await onSaved(); history.back();
     } catch { setMsg('Could not save. The phone may be out of storage.'); }
   };
-  const remove = async () => {
-    if (!confirm(`Delete “${d.name}” from your closet?`)) return;
-    await deleteItem(d.id); await onSaved(); history.back();
-  };
+  const remove = async () => { if (await onDelete(d)) history.back(); };
   const checks = (k, options) => (
     <div className="chips wrap">{options.map(o => <button key={o} className={d[k].includes(o) ? 'on' : ''} aria-pressed={d[k].includes(o)} onClick={() => toggle(k, o)}>{o}</button>)}</div>
   );
   return (
     <Sheet title={item.isNew ? 'Add item' : d.name} onClose={onClose}>
-      {d.image && <img className="hero" src={d.image} alt={d.name} />}
+      {d.image && <img className={`hero ${white ? 'on-white' : ''}`} src={white ? d.image : d.cut || d.image} alt={d.name} />}
+      {d.cut && d.cut !== d.image && <button className="link center" onClick={() => setWhite(!white)}>{white ? 'Show cut-out' : 'Show on white'}</button>}
       {!editing ? (
         <>
           <dl>
             <dt>Category</dt><dd>{d.category}</dd><dt>Type</dt><dd>{d.type}</dd>
-            <dt>Colour</dt><dd><Swatch color={d.color} />{d.color}</dd>
+            <dt>Colour</dt><dd><Swatch color={d.color} />{d.color}{d.color2 ? ` with ${d.color2.toLowerCase()}` : ''}</dd>
+            <dt>Status</dt><dd>{d.review ? 'Waiting for review' : d.laundry ? 'In laundry' : 'Available'}</dd>
+            <dt>ID</dt><dd className="meta">{d.id}</dd>
             <dt>Season</dt><dd>{d.seasons.join(', ') || 'Any'}</dd>
             <dt>Occasions</dt><dd>{d.occasions.join(', ') || 'Any'}</dd>
           </dl>
-          {d.laundry ? (
+          {d.review ? (
+            <button className="btn primary" onClick={async () => { await onKeep(d); history.back(); }}>Keep in Closet</button>
+          ) : d.laundry ? (
             <button className="btn primary" onClick={async () => { await onReturn(d); history.back(); }}>Return to Closet</button>
           ) : (
             <>
@@ -393,14 +462,17 @@ function ItemSheet({ item, onClose, onStart, onSaved, onWash, onReturn }) {
             </>
           )}
           <button className="btn" onClick={() => setEditing(true)}>Edit details</button>
+          <button className="link danger center" onClick={remove}>Delete item</button>
         </>
       ) : (
         <div className="form">
-          <FilePick label={d.image ? 'Change photo' : 'Take or choose photo'} accept="image/*" onFile={photo} />
+          <FilePick label={d.cut ? 'Change transparent PNG' : 'Add transparent PNG (for outfits)'} accept="image/*" onFile={photo('cut')} />
+          <FilePick label={d.image && d.image !== d.cut ? 'Change white-background photo' : 'Add white-background photo'} accept="image/*" onFile={photo('white')} />
           <label>Name<input value={d.name} onChange={e => set({ name: e.target.value })} /></label>
           <label>Category<select value={d.category} onChange={e => set({ category: e.target.value })}>{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></label>
           <label>Type<input value={d.type} placeholder="e.g. Polo, Zip hoodie, Loafers" onChange={e => set({ type: e.target.value })} /></label>
           <label>Main colour<select value={d.color} onChange={e => set({ color: e.target.value })}>{Object.keys(COLORS).map(c => <option key={c}>{c}</option>)}</select></label>
+          <label>Second colour<select value={d.color2 || ''} onChange={e => set({ color2: e.target.value })}><option value="">None</option>{Object.keys(COLORS).map(c => <option key={c}>{c}</option>)}</select></label>
           <label>Warmth<select value={d.warmth} onChange={e => set({ warmth: +e.target.value })}>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{WARMTH[n]}</option>)}</select></label>
           <label className="check"><input type="checkbox" checked={d.rain} onChange={e => set({ rain: e.target.checked })} /> Fine in light rain</label>
           <p className="meta">Seasons</p>{checks('seasons', SEASONS)}
@@ -408,6 +480,7 @@ function ItemSheet({ item, onClose, onStart, onSaved, onWash, onReturn }) {
           {msg && <p className="error" role="alert">{msg}</p>}
           <button className="btn primary" onClick={save}>Save</button>
           {!item.isNew && <button className="link danger center" onClick={remove}>Delete item</button>}
+          <p className="meta">Pictures are stored on this phone only.</p>
         </div>
       )}
     </Sheet>

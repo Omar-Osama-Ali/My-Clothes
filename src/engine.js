@@ -14,6 +14,8 @@ export function slotOf(item) {
   return 'top';
 }
 
+export const isAvailable = i => !i.laundry && !i.review;
+
 export function seasonFor(date = new Date()) {
   const m = date.getMonth();
   return m < 2 || m === 11 ? 'Winter' : m < 5 ? 'Spring' : m < 8 ? 'Summer' : 'Autumn';
@@ -106,9 +108,9 @@ export const isComplete = items => ['top','bottom','shoes'].every(s => items.som
  * Returns { items, missing, key } — never contains anything outside `wardrobe`.
  */
 export function generate(wardrobe, ctx, { history = [], locked = [], spread = 8, rng = Math.random } = {}) {
-  // Items in the laundry are never worn, even if passed in as locked.
-  wardrobe = wardrobe.filter(i => !i.laundry);
-  locked = locked.filter(i => !i.laundry);
+  // Items in the laundry or awaiting review are never worn, even if passed in as locked.
+  wardrobe = wardrobe.filter(isAvailable);
+  locked = locked.filter(isAvailable);
   const b = band(ctx.temp);
   const taken = new Set(locked.map(slotOf));
   const recent = new Map();
@@ -169,7 +171,7 @@ export const order = items => [...items].sort((a, z) => SLOTS.indexOf(slotOf(a))
 export function suggestions(wardrobe, current, slot, ctx) {
   const rest = current.filter(i => slotOf(i) !== slot);
   return wardrobe
-    .filter(i => slotOf(i) === slot && !i.laundry)
+    .filter(i => slotOf(i) === slot && isAvailable(i))
     .map(item => ({ item, score: scoreOutfit([...rest, item], ctx), fits: weatherOk(item, ctx) && occasionOk(item, ctx.occasion) }))
     .sort((a, z) => Number(z.fits) - Number(a.fits) || z.score - a.score);
 }

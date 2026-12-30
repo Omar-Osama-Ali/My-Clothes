@@ -55,3 +55,8 @@ test('laundry items are never recommended, and come back when returned', () => {
   assert.ok(suggestions(dirty, [], 'bottom', { temp: 25 }).every(x => x.item.id !== 'jeans'));
   assert.ok(suggestions(W, [], 'bottom', { temp: 25 }).some(x => x.item.id === 'jeans'));
 });
+
+test('items waiting for review are not recommended', () => {
+  const held = W.map(i => (i.id === 'shoe' ? { ...i, review: true } : i));
+  assert.deepStrictEqual(generate(held, { temp: 25 }).missing, ['shoes']);
+});

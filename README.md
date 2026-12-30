@@ -26,3 +26,9 @@ Use **Save a backup file** afterwards: clearing Chrome's site data erases the wa
 `npm install`, `npm run dev`, `npm test`, `npm run build`.
 
 Categories, occasions and colours: `src/config.js`. Outfit rules: `src/engine.js`.
+
+## Photos and review
+
+Each item can hold two pictures: a transparent PNG (used in outfits) and a white-background photo (shown in the item view). The app stores compressed WebP copies and keeps transparency; keep your original PNG files yourself.
+
+Items flagged for review are listed under Closet → Review and are not recommended until you keep them.

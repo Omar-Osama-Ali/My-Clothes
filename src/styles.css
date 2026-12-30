@@ -69,7 +69,7 @@ select,input:not([type=range]):not([type=checkbox]):not([type=file]){width:100%;
 .title-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .title-row h1{margin-bottom:0}
 .add{min-height:44px;padding:0 14px;border:1px solid var(--petrol);border-radius:var(--r);background:none;color:var(--petrol);font-weight:500;font-size:.9rem;white-space:nowrap}
-.switch{display:grid;grid-template-columns:1fr 1fr;margin:14px 0;border-bottom:1px solid var(--sage)}
+.switch{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;margin:14px 0;border-bottom:1px solid var(--sage)}
 .switch button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:48px;background:none;border:0;color:var(--muted)}
 .switch button[aria-pressed=true]{color:var(--petrol);font-weight:500;box-shadow:inset 0 -2px var(--petrol)}
 .empty{margin:24px 0}
@@ -102,3 +102,10 @@ dt{color:var(--muted)}
 .loading{text-align:center;padding-top:40vh}
 @media(min-width:700px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.look-upper button{height:230px}.look-bottom{height:290px}.filters{grid-template-columns:repeat(4,1fr)}.strip>div{grid-auto-columns:23%}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+.hero.on-white{background:#fff}
+.return.danger{color:#8a2b22}
+.look-row{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--sage);padding:8px 0}
+.look-load{flex:1;display:flex;gap:6px;min-width:0;min-height:72px;background:none;border:0}
+.look-load img{flex:1;min-width:0;height:72px;object-fit:contain}
+.look-load img.away{opacity:.3}
+.manage .meta{margin-top:12px}

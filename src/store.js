@@ -24,7 +24,7 @@ export function parsePack(text) {
   const data = JSON.parse(text);
   const items = data?.items;
   const ok = i => i && typeof i.id === 'string' && typeof i.name === 'string' && typeof i.category === 'string'
-    && [i.thumb, i.image].every(u => typeof u === 'string' && u.startsWith('data:image/'));
+    && [i.thumb, i.image, ...(i.cut ? [i.cut] : [])].every(u => typeof u === 'string' && u.startsWith('data:image/'));
   if (data?.app !== 'my-closet' || !Array.isArray(items) || !items.every(ok)) throw new Error('Not a MY CLOSET wardrobe file.');
   return {
     // A wardrobe file with new cut-out photos updates pictures only. A backup restores everything.
@@ -36,7 +36,14 @@ export function parsePack(text) {
 export function mergePack({ items, imagesOnly }, existing) {
   if (!imagesOnly) return items;
   const mine = new Map(existing.map(i => [i.id, i]));
-  return items.map(i => (mine.has(i.id) ? { ...mine.get(i.id), thumb: i.thumb, image: i.image } : i));
+  return items.map(i => {
+    const old = mine.get(i.id);
+    if (!old) return i;
+    // Your edits win; pictures are replaced. An item you chose to keep is not sent back to review.
+    // `was` lists earlier default values: a field you never edited takes the corrected one.
+    const fixed = Object.fromEntries(Object.entries(i.was || {}).filter(([k, v]) => old[k] === v).map(([k]) => [k, i[k]]));
+    return { ...old, ...fixed, thumb: i.thumb, image: i.image, cut: i.cut, color2: old.color2 ?? i.color2, review: !!i.review && !old.kept };
+  });
 }
 
 export function exportPack(items) {
@@ -48,7 +55,7 @@ export function exportPack(items) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-/** Compress a phone photo into a thumbnail and a display size. */
+/** Compress a phone photo into a thumbnail and a display size. Transparency is kept. */
 export async function processPhoto(file) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
   const make = (max, q) => {
@@ -58,12 +65,9 @@ export async function processPhoto(file) {
     const g = c.getContext('2d');
     g.drawImage(bmp, 0, 0, c.width, c.height);
     const webp = c.toDataURL('image/webp', q);
-    if (webp.startsWith('data:image/webp')) return webp;
-    g.globalCompositeOperation = 'destination-over';
-    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', q);
+    return webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/png');
   };
-  const out = { thumb: make(360, 0.76), image: make(900, 0.8) };
+  const out = { thumb: make(420, 0.8), full: make(1000, 0.86) };
   bmp.close();
   return out;
 }
