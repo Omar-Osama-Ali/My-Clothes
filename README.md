@@ -27,6 +27,10 @@ Use **Save a backup file** afterwards: clearing Chrome's site data erases the wa
 
 Categories, occasions and colours: `src/config.js`. Outfit rules: `src/engine.js`.
 
+## Preloaded wardrobe
+
+`public/wardrobe/wardrobe.lock` is the wardrobe, encrypted with a password that is not in this repo. The app asks for it once per device. To publish new photos, run `scripts/lock-wardrobe.mjs` with a higher version number. Never commit the unencrypted file.
+
 ## Photos and review
 
 Each item can hold two pictures: a transparent PNG (used in outfits) and a white-background photo (shown in the item view). The app stores compressed WebP copies and keeps transparency; keep your original PNG files yourself.

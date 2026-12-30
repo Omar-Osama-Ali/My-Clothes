@@ -109,3 +109,9 @@ dt{color:var(--muted)}
 .look-load img{flex:1;min-width:0;height:72px;object-fit:contain}
 .look-load img.away{opacity:.3}
 .manage .meta{margin-top:12px}
+/* White-background photos blend into the page, so browsing stays frameless. */
+.tile-art img,.look-load img{mix-blend-mode:multiply;filter:none}
+.unlock{min-height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:16px}
+.unlock form{width:100%;max-width:320px;display:flex;flex-direction:column;gap:12px}
+.unlock label{display:flex;flex-direction:column;gap:6px;text-align:left}
+.unlock input{font:inherit;font-size:16px;min-height:48px;padding:0 12px;border:1px solid var(--sage);border-radius:6px}

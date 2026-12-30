@@ -1,5 +1,7 @@
 // Opens a deployed (or previewed) MY CLOSET in a phone browser and exercises it with fake items.
 import { chromium, devices } from 'playwright';
+import { readFileSync } from 'fs';
+import { createHash } from 'crypto';
 const [url, sha = ''] = process.argv.slice(2);
 const note = m => console.log(`::notice title=smoke::${m}`);
 const fail = m => { console.log(`::error title=smoke::${m}`); process.exitCode = 1; };
@@ -24,9 +26,21 @@ try {
   }
   errors.length = 0;
   await page.reload();
-  await page.getByText('Load your wardrobe').waitFor();
+  await page.getByText('Open my closet').waitFor();
   note('PASS app renders after refresh');
-
+  // The password is not in the repo, so check the lock itself, then test the app with fake items.
+  const live = await page.evaluate(async () => {
+    const bytes = await (await fetch('./wardrobe/wardrobe.lock', { cache: 'no-store' })).arrayBuffer();
+    return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
+  });
+  check(live === createHash('sha256').update(readFileSync('public/wardrobe/wardrobe.lock')).digest('hex'), 'published wardrobe matches the repo');
+  await page.getByLabel('Password').fill('not the password');
+  await page.getByText('Open my closet').click();
+  await page.getByText('That password is not right.').waitFor({ timeout: 30000 });
+  note('PASS wrong password is refused');
+  await page.route('**/wardrobe/version.json*', r => r.fulfill({ json: { version: 0 } }));
+  await page.reload();
+  await page.getByText('Load your wardrobe').waitFor();
   const image = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 80; c.height = 100; const g = c.getContext('2d'); g.fillStyle = '#294653'; g.fillRect(10, 10, 60, 80); return c.toDataURL('image/png'); });
   const make = (id, category, type) => ({ id, name: `Test ${id}`, category, type, color: 'Navy', warmth: 2, rain: false, seasons: [], occasions: [], thumb: image, image, cut: image, cutThumb: image });
   const items = [make('tee', 'T-shirts', 'T-shirt'), make('tee2', 'T-shirts', 'T-shirt'), make('jacket', 'Jackets', 'Bomber jacket'), make('jeans', 'Jeans', 'Jeans'), make('shoes', 'Shoes', 'Sneakers')];

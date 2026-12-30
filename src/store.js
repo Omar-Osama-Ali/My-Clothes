@@ -1,4 +1,6 @@
-// Wardrobe lives only on this device (IndexedDB). Nothing is uploaded anywhere.
+// The starting wardrobe ships with the site (public/wardrobe). Your changes are saved on this device only (IndexedDB).
+import { unlock } from './lock.js';
+
 const DB = 'my-closet', STORE = 'items';
 const open = () => new Promise((res, rej) => {
   const r = indexedDB.open(DB, 1);
@@ -17,7 +19,10 @@ async function tx(mode, fn) {
 }
 export const loadItems = () => tx('readonly', s => s.getAll());
 export const putItem = item => tx('readwrite', s => s.put(item));
-export const deleteItem = id => tx('readwrite', s => s.delete(id));
+export const deleteItem = id => {
+  local.set('removed', [...new Set([...local.get('removed', []), id])]); // so a preloaded item stays deleted
+  return tx('readwrite', s => s.delete(id));
+};
 export const putMany = items => tx('readwrite', s => { items.forEach(i => s.put(i)); });
 
 export function parsePack(text) {
@@ -44,6 +49,35 @@ export function mergePack({ items, imagesOnly }, existing) {
     const fixed = Object.fromEntries(Object.entries(i.was || {}).filter(([k, v]) => old[k] === v).map(([k]) => [k, i[k]]));
     return { ...old, ...fixed, thumb: i.thumb, image: i.image, cut: i.cut, color2: old.color2 ?? i.color2, review: !!i.review && !old.kept };
   });
+}
+
+/** Version of the locked wardrobe on the site that this device has not opened yet, or 0. */
+export async function pendingWardrobe() {
+  try {
+    const res = await fetch('./wardrobe/version.json', { cache: 'no-cache' });
+    if (!res.ok) return 0;
+    const { version } = await res.json();
+    return local.get('wardrobe', 0) === version ? 0 : version;
+  } catch { return 0; } // offline: use what is already saved
+}
+
+/** Decrypt the wardrobe and copy it onto this device, keeping your edits and laundry. */
+export async function openWardrobe(password, version) {
+  const res = await fetch('./wardrobe/wardrobe.lock', { cache: 'no-cache' });
+  if (!res.ok) throw new Error('Could not download your wardrobe. Check the connection and try again.');
+  const buffer = await res.arrayBuffer();
+  let data;
+  try { data = JSON.parse(await unlock(buffer, password)); }
+  catch { throw new Error('That password is not right.'); }
+  const mine = new Map((await loadItems()).map(i => [i.id, i]));
+  const removed = new Set(local.get('removed', []));
+  await putMany(data.items.filter(i => !removed.has(i.id)).map(i => {
+    const old = mine.get(i.id);
+    if (!old) return i;
+    const fixed = Object.fromEntries(Object.entries(i.was || {}).filter(([k, v]) => old[k] === v).map(([k]) => [k, i[k]]));
+    return { ...old, ...fixed, thumb: i.thumb, image: i.image, cut: i.cut, review: false };
+  }));
+  local.set('wardrobe', version);
 }
 
 export function exportPack(items) {

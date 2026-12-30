@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CATEGORIES, COLORS, CONDITIONS, OCCASIONS, SEASONS } from './config.js';
 import { generate, suggestions, explain, order, occasionOk, weatherOk, slotOf, seasonFor, isAvailable, isComplete, SLOTS, SLOT_LABEL } from './engine.js';
-import { loadItems, putItem, putMany, deleteItem, parsePack, mergePack, exportPack, processPhoto, local } from './store.js';
+import { loadItems, putItem, putMany, deleteItem, parsePack, mergePack, exportPack, processPhoto, local, pendingWardrobe, openWardrobe } from './store.js';
 import { fetchWeather } from './weather.js';
 import { Icon, Swatch, Wash, Outfit, OccasionChips, Sheet } from './ui.jsx';
 
@@ -25,7 +25,8 @@ export default function App() {
   const [toast, setToast] = useState(null);
 
   const refresh = useCallback(() => loadItems().then(setItems).catch(() => { setItems([]); setError('This browser is blocking storage. Turn off private mode and reload.'); }), []);
-  useEffect(() => { refresh(); navigator.storage?.persist?.(); }, [refresh]);
+  const [locked, setLocked] = useState(0);
+  useEffect(() => { pendingWardrobe().then(setLocked).then(refresh); navigator.storage?.persist?.(); }, [refresh]);
   useEffect(() => {
     const on = () => { const h = location.hash.slice(1) || 'home'; if (TABS.some(t => t[0] === h)) setTab(h); };
     addEventListener('hashchange', on); return () => removeEventListener('hashchange', on);
@@ -77,6 +78,8 @@ export default function App() {
   const startWith = item => { setBuild([item.id]); history.back(); setTimeout(() => go('build'), 50); };
 
   if (items === null) return <main className="loading">Opening your closet…</main>;
+
+  if (locked) return <Unlock open={async password => { await openWardrobe(password, locked); await refresh(); setLocked(0); }} />;
 
   const shared = { items: available, laundry, review, saveOutfit, wash, ctx, weather, saveWeather, season, setSeason, occasion, setOccasion, open: setViewing, go };
 
@@ -205,6 +208,28 @@ function Missing({ outfit, ctx }) {
   const relaxed = outfit.filter(i => ctx.occasion && !occasionOk(i, ctx.occasion)).map(i => SLOT_LABEL[slotOf(i)].toLowerCase());
   if (!miss.length) return relaxed.length ? <p className="error">You own nothing tagged {ctx.occasion.toLowerCase()} for this weather in: {relaxed.join(', ')}. Showing the closest match.</p> : null;
   return <p className="error">Nothing clean in your closet suits this {ctx.occasion ? `${ctx.occasion.toLowerCase()} ` : ''}weather for: {miss.map(s => SLOT_LABEL[s].toLowerCase()).join(', ')}. Change the occasion or weather.</p>;
+}
+
+function Unlock({ open }) {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async e => {
+    e.preventDefault(); setBusy(true); setError('');
+    try { await open(password); } catch (x) { setError(x.message); setBusy(false); }
+  };
+  return (
+    <main className="unlock">
+      <img src="./brand-icon.png" alt="Omar Osama" width="153" height="51" />
+      <h1>MY CLOSET</h1>
+      <form onSubmit={submit}>
+        <label>Password<input value={password} onChange={e => setPassword(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck="false" autoComplete="current-password" /></label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="btn primary" disabled={busy || !password.trim()}>{busy ? 'Opening…' : 'Open my closet'}</button>
+      </form>
+      <p className="meta">You only need this once on this phone.</p>
+    </main>
+  );
 }
 
 function Home({ laundry, review, saveOutfit, showReview, wash, showLaundry, items, ctx, weather, saveWeather, season, setSeason, occasion, setOccasion, open, go, setBuild }) {
