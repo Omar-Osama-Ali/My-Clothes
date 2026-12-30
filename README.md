@@ -15,8 +15,11 @@ phone and stored in that browser (IndexedDB).
 ## First run
 Tap **Choose wardrobe file** and pick `my-closet-wardrobe.json`. Then Chrome menu → *Add to Home screen*.
 
+## Laundry
+Tap the washing-machine icon to hide an item from all suggestions; return it from Closet → Laundry.
+
 ## Adding clothes later
-Closet → **Add a new item** (take a photo, pick category, colour, seasons).
+Closet → **+ Add item** (take a photo, pick category, colour, seasons).
 Use **Save a backup file** afterwards: clearing Chrome's site data erases the wardrobe.
 
 ## Develop

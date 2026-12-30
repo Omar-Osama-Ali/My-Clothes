@@ -6,6 +6,7 @@ const paths = {
   home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
   closet: 'M12 7a2 2 0 1 1 2-2m-2 2v3l9 6v2H3v-2l9-6',
   build: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7',
+  washer: 'M5 3h14v18H5zM5 7.500h14M8 5.300h.01M11 5.300h.01M12 17.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7z',
   surprise: 'M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3-1.500 4-3M13 10c1-2 2-3 4-3h3M18 4l3 3-3 3M18 14l3 3-3 3',
 };
 export const Icon = ({ name }) => (
@@ -14,25 +15,42 @@ export const Icon = ({ name }) => (
 
 export const Swatch = ({ color }) => <i className="swatch" style={{ background: COLORS[color]?.hex }} />;
 
-/** The outfit laid out as pieces. */
-export function Outfit({ items, onOpen, onReplace, onRemove }) {
+export const Wash = ({ item, onWash }) => (
+  <button className="wash" onClick={() => onWash(item)} aria-label={`Move ${item.name} to Laundry`} title="Move to Laundry"><Icon name="washer" /></button>
+);
+
+/** Open composition: layer beside top, trousers below, shoes last. Then a plain key to the pieces. */
+export function Outfit({ items, onOpen, onWash, onReplace, onRemove }) {
+  if (!items.length) return null;
+  const by = slot => items.find(i => slotOf(i) === slot);
+  const piece = slot => {
+    const i = by(slot);
+    return i && (
+      <button className={`look-${slot}`} onClick={() => onOpen(i)} key={i.id}>
+        <img src={i.image} alt={i.name} decoding="async" />
+      </button>
+    );
+  };
   return (
-    <ul className={`outfit n${items.length}`}>
-      {items.map((i, n) => (
-        <li key={i.id}>
-          <button className="piece" onClick={() => onOpen(i)}>
-            <img src={n < 2 ? i.image : i.thumb} alt={i.name} decoding="async" />
-          </button>
-          <div className="caption"><span className="meta">{SLOT_LABEL[slotOf(i)]}</span><strong>{i.name}</strong></div>
-          {onReplace && (
-            <div className="piece-actions">
-              <button onClick={() => onReplace(slotOf(i))}>Replace</button>
-              <button onClick={() => onRemove(i)} aria-label={`Remove ${i.name}`}>Remove</button>
-            </div>
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      <div className="look">
+        {(by('layer') || by('top')) && <div className={`look-upper ${by('layer') && by('top') ? 'pair' : ''}`}>{piece('layer')}{piece('top')}</div>}
+        {piece('bottom')}
+        {(by('shoes') || by('accessory')) && <div className="look-feet">{piece('shoes')}{piece('accessory')}</div>}
+      </div>
+      <ul className="key">
+        {items.map(i => (
+          <li key={i.id}>
+            <button className="key-name" onClick={() => onOpen(i)}><span className="meta">{SLOT_LABEL[slotOf(i)]}</span><strong>{i.name}</strong></button>
+            {onReplace && <>
+              <button className="link" onClick={() => onReplace(slotOf(i))} aria-label={`Replace ${i.name}`}>Replace</button>
+              <button className="link" onClick={() => onRemove(i)} aria-label={`Remove ${i.name}`}>Remove</button>
+            </>}
+            <Wash item={i} onWash={onWash} />
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

@@ -92,6 +92,7 @@ export function scoreOutfit(items, ctx) {
   }
   if (ctx.occasion === 'Sporty' && items.some(i => i.type === 'Running shoes')) s += 6;
   if (layer?.type === 'Blazer' && (top?.category === 'Hoodies' || items.some(i => i.type === 'Sweatpants'))) s -= 30;
+  if (top?.category === 'Hoodies' && layer?.category === 'Hoodies') s -= 12;
   if (top?.category === 'Shirts' && items.some(i => i.type === 'Sweatpants')) s -= 20;
   return s;
 }
@@ -105,6 +106,9 @@ export const isComplete = items => ['top','bottom','shoes'].every(s => items.som
  * Returns { items, missing, key } — never contains anything outside `wardrobe`.
  */
 export function generate(wardrobe, ctx, { history = [], locked = [], spread = 8, rng = Math.random } = {}) {
+  // Items in the laundry are never worn, even if passed in as locked.
+  wardrobe = wardrobe.filter(i => !i.laundry);
+  locked = locked.filter(i => !i.laundry);
   const b = band(ctx.temp);
   const taken = new Set(locked.map(slotOf));
   const recent = new Map();
@@ -165,7 +169,7 @@ export const order = items => [...items].sort((a, z) => SLOTS.indexOf(slotOf(a))
 export function suggestions(wardrobe, current, slot, ctx) {
   const rest = current.filter(i => slotOf(i) !== slot);
   return wardrobe
-    .filter(i => slotOf(i) === slot)
+    .filter(i => slotOf(i) === slot && !i.laundry)
     .map(item => ({ item, score: scoreOutfit([...rest, item], ctx), fits: weatherOk(item, ctx) && occasionOk(item, ctx.occasion) }))
     .sort((a, z) => Number(z.fits) - Number(a.fits) || z.score - a.score);
 }

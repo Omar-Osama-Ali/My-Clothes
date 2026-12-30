@@ -26,7 +26,17 @@ export function parsePack(text) {
   const ok = i => i && typeof i.id === 'string' && typeof i.name === 'string' && typeof i.category === 'string'
     && [i.thumb, i.image].every(u => typeof u === 'string' && u.startsWith('data:image/'));
   if (data?.app !== 'my-closet' || !Array.isArray(items) || !items.every(ok)) throw new Error('Not a MY CLOSET wardrobe file.');
-  return items.map(i => ({ type: i.category, color: 'Black', warmth: 2, rain: false, seasons: [], occasions: [], ...i }));
+  return {
+    // A wardrobe file with new cut-out photos updates pictures only. A backup restores everything.
+    imagesOnly: data.images === 'transparent',
+    items: items.map(i => ({ type: i.category, color: 'Black', warmth: 2, rain: false, seasons: [], occasions: [], ...i })),
+  };
+}
+
+export function mergePack({ items, imagesOnly }, existing) {
+  if (!imagesOnly) return items;
+  const mine = new Map(existing.map(i => [i.id, i]));
+  return items.map(i => (mine.has(i.id) ? { ...mine.get(i.id), thumb: i.thumb, image: i.image } : i));
 }
 
 export function exportPack(items) {
@@ -46,10 +56,12 @@ export async function processPhoto(file) {
     const c = document.createElement('canvas');
     c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     const g = c.getContext('2d');
-    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
     g.drawImage(bmp, 0, 0, c.width, c.height);
     const webp = c.toDataURL('image/webp', q);
-    return webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/jpeg', q);
+    if (webp.startsWith('data:image/webp')) return webp;
+    g.globalCompositeOperation = 'destination-over';
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', q);
   };
   const out = { thumb: make(360, 0.76), image: make(900, 0.8) };
   bmp.close();

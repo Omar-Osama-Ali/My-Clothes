@@ -45,3 +45,13 @@ test('suggestions rank only the requested slot; occasion filter is optional', ()
 test('missing categories are reported, never invented', () => {
   assert.deepStrictEqual(generate([W[0]], { temp: 25 }).missing, ['bottom', 'shoes']);
 });
+
+test('laundry items are never recommended, and come back when returned', () => {
+  const dirty = W.map(i => (i.id === 'jeans' || i.id === 'tee' ? { ...i, laundry: true } : i));
+  for (let n = 0; n < 60; n++) {
+    const { items } = generate(dirty, { temp: 25 }, { locked: [dirty[5]] });
+    assert.ok(items.every(i => !i.laundry));
+  }
+  assert.ok(suggestions(dirty, [], 'bottom', { temp: 25 }).every(x => x.item.id !== 'jeans'));
+  assert.ok(suggestions(W, [], 'bottom', { temp: 25 }).some(x => x.item.id === 'jeans'));
+});
