@@ -7,14 +7,17 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 concurrency:
-  group: pages
+  group: my-closet-deploy
   cancel-in-progress: true
 jobs:
   deploy:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
@@ -26,5 +29,29 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
+      # If Pages is set to "Deploy from a branch", GitHub also publishes the raw source,
+      # which shows a blank page. Wait for that to finish so the built app is published last.
+      - name: Publish after any branch publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 60); do
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA" --jq '[.workflow_runs[] | select(.name == "pages build and deployment")]')
+            total=$(echo "$runs" | jq length)
+            busy=$(echo "$runs" | jq '[.[] | select(.status != "completed")] | length')
+            if [ "$total" -gt 0 ] && [ "$busy" -eq 0 ]; then echo "Branch publish finished"; break; fi
+            if [ "$total" -eq 0 ] && [ "$i" -ge 9 ]; then echo "No branch publish"; break; fi
+            sleep 10
+          done
       - id: deploy
         uses: actions/deploy-pages@v4
+  verify:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
+      - name: Open the published site in a phone-sized browser
+        run: node scripts/smoke.mjs "${{ needs.deploy.outputs.url }}" "$GITHUB_SHA"
