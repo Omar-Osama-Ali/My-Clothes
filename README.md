@@ -35,6 +35,8 @@ Categories, occasions and colours: `src/config.js`. Outfit rules: `src/engine.js
 
     CLOSET_PASSWORD=... node scripts/lock-wardrobe.mjs new-items.json 1 additions
 
+To change the password, open `scripts/change-password.html` on your computer. It runs offline and writes new copies of both locked files.
+
 ## Photos and review
 
 Each item can hold two pictures: a transparent PNG (used in outfits) and a white-background photo (shown in the item view). The app stores compressed WebP copies and keeps transparency; keep your original PNG files yourself.
