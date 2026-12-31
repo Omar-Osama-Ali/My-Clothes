@@ -31,6 +31,10 @@ Categories, occasions and colours: `src/config.js`. Outfit rules: `src/engine.js
 
 `public/wardrobe/wardrobe.lock` is the wardrobe, encrypted with a password that is not in this repo. The app asks for it once per device. To publish new photos, run `scripts/lock-wardrobe.mjs` with a higher version number. Never commit the unencrypted file.
 
+`additions.lock` holds items added later, encrypted with the same password. It only adds items with new IDs and never changes existing ones. It is opened when `version.json` has an `additions` number:
+
+    CLOSET_PASSWORD=... node scripts/lock-wardrobe.mjs new-items.json 1 additions
+
 ## Photos and review
 
 Each item can hold two pictures: a transparent PNG (used in outfits) and a white-background photo (shown in the item view). The app stores compressed WebP copies and keeps transparency; keep your original PNG files yourself.

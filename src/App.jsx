@@ -25,7 +25,7 @@ export default function App() {
   const [toast, setToast] = useState(null);
 
   const refresh = useCallback(() => loadItems().then(setItems).catch(() => { setItems([]); setError('This browser is blocking storage. Turn off private mode and reload.'); }), []);
-  const [locked, setLocked] = useState(0);
+  const [locked, setLocked] = useState(null);
   useEffect(() => { pendingWardrobe().then(setLocked).then(refresh); navigator.storage?.persist?.(); }, [refresh]);
   useEffect(() => {
     const on = () => { const h = location.hash.slice(1) || 'home'; if (TABS.some(t => t[0] === h)) setTab(h); };
@@ -79,7 +79,8 @@ export default function App() {
 
   if (items === null) return <main className="loading">Opening your closet…</main>;
 
-  if (locked) return <Unlock open={async password => { await openWardrobe(password, locked); await refresh(); setLocked(0); }} />;
+  if (locked) return <Unlock open={async password => { await openWardrobe(password, locked); await refresh(); setLocked(null); }}
+    later={!locked.version && items.length ? () => setLocked(null) : null} />;
 
   const shared = { items: available, laundry, review, saveOutfit, wash, ctx, weather, saveWeather, season, setSeason, occasion, setOccasion, open: setViewing, go };
 
@@ -210,7 +211,7 @@ function Missing({ outfit, ctx }) {
   return <p className="error">Nothing clean in your closet suits this {ctx.occasion ? `${ctx.occasion.toLowerCase()} ` : ''}weather for: {miss.map(s => SLOT_LABEL[s].toLowerCase()).join(', ')}. Change the occasion or weather.</p>;
 }
 
-function Unlock({ open }) {
+function Unlock({ open, later }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -222,11 +223,13 @@ function Unlock({ open }) {
     <main className="unlock">
       <img src="./brand-icon.png" alt="Omar Osama" width="153" height="51" />
       <h1>MY CLOSET</h1>
+      {later && <p className="lead">New clothes are ready to add. Your closet stays as it is.</p>}
       <form onSubmit={submit}>
         <label>Password<input value={password} onChange={e => setPassword(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck="false" autoComplete="current-password" /></label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn primary" disabled={busy || !password.trim()}>{busy ? 'Opening…' : 'Open my closet'}</button>
+        <button className="btn primary" disabled={busy || !password.trim()}>{busy ? 'Opening…' : later ? 'Add new clothes' : 'Open my closet'}</button>
       </form>
+      {later && <button className="link center" onClick={later}>Not now</button>}
       <p className="meta">You only need this once on this phone.</p>
     </main>
   );
