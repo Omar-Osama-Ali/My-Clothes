@@ -29,11 +29,14 @@ try {
   await page.getByText('Open my closet').waitFor();
   note('PASS app renders after refresh');
   // The password is not in the repo, so check the lock itself, then test the app with fake items.
-  const live = await page.evaluate(async () => {
-    const bytes = await (await fetch('./wardrobe/wardrobe.lock', { cache: 'no-store' })).arrayBuffer();
-    return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
-  });
-  check(live === createHash('sha256').update(readFileSync('public/wardrobe/wardrobe.lock')).digest('hex'), 'published wardrobe matches the repo');
+  const manifest = JSON.parse(readFileSync('public/wardrobe/version.json', 'utf8'));
+  for (const name of ['wardrobe', ...(manifest.additions ? ['additions'] : [])]) {
+    const live = await page.evaluate(async file => {
+      const bytes = await (await fetch(file, { cache: 'no-store' })).arrayBuffer();
+      return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
+    }, `./wardrobe/${name}.lock`);
+    check(live === createHash('sha256').update(readFileSync(`public/wardrobe/${name}.lock`)).digest('hex'), `published ${name}.lock matches the repo`);
+  }
   await page.getByLabel('Password').fill('not the password');
   await page.getByText('Open my closet').click();
   await page.getByText('That password is not right.').waitFor({ timeout: 30000 });

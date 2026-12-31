@@ -51,33 +51,45 @@ export function mergePack({ items, imagesOnly }, existing) {
   });
 }
 
-/** Version of the locked wardrobe on the site that this device has not opened yet, or 0. */
+// Locked files on the site. `wardrobe` is the starting set; `additions` only ever adds new items.
+/** The locked files this device has not opened yet, e.g. { additions: 1 }, or null. */
 export async function pendingWardrobe() {
   try {
     const res = await fetch('./wardrobe/version.json', { cache: 'no-cache' });
-    if (!res.ok) return 0;
-    const { version } = await res.json();
-    return local.get('wardrobe', 0) === version ? 0 : version;
-  } catch { return 0; } // offline: use what is already saved
+    if (!res.ok) return null;
+    const { version, additions } = await res.json();
+    const pending = {};
+    if (version && local.get('wardrobe', 0) !== version) pending.version = version;
+    if (additions && local.get('additions', 0) !== additions) pending.additions = additions;
+    return Object.keys(pending).length ? pending : null;
+  } catch { return null; } // offline: use what is already saved
 }
 
-/** Decrypt the wardrobe and copy it onto this device, keeping your edits and laundry. */
-export async function openWardrobe(password, version) {
-  const res = await fetch('./wardrobe/wardrobe.lock', { cache: 'no-cache' });
+async function decrypt(file, password) {
+  const res = await fetch(`./wardrobe/${file}`, { cache: 'no-cache' });
   if (!res.ok) throw new Error('Could not download your wardrobe. Check the connection and try again.');
   const buffer = await res.arrayBuffer();
-  let data;
-  try { data = JSON.parse(await unlock(buffer, password)); }
+  try { return JSON.parse(await unlock(buffer, password)).items; }
   catch { throw new Error('That password is not right.'); }
+}
+
+/** Decrypt what is pending and save it on this device, keeping your edits and laundry. */
+export async function openWardrobe(password, pending) {
+  // Decrypt everything before writing anything, so a failure changes nothing.
+  const base = pending.version ? await decrypt('wardrobe.lock', password) : [];
+  const added = pending.additions ? await decrypt('additions.lock', password) : [];
   const mine = new Map((await loadItems()).map(i => [i.id, i]));
   const removed = new Set(local.get('removed', []));
-  await putMany(data.items.filter(i => !removed.has(i.id)).map(i => {
+  const changed = base.filter(i => !removed.has(i.id)).map(i => {
     const old = mine.get(i.id);
     if (!old) return i;
     const fixed = Object.fromEntries(Object.entries(i.was || {}).filter(([k, v]) => old[k] === v).map(([k]) => [k, i[k]]));
     return { ...old, ...fixed, thumb: i.thumb, image: i.image, cut: i.cut, review: false };
-  }));
-  local.set('wardrobe', version);
+  });
+  changed.push(...added.filter(i => !mine.has(i.id) && !removed.has(i.id)));
+  if (changed.length) await putMany(changed);
+  if (pending.version) local.set('wardrobe', pending.version);
+  if (pending.additions) local.set('additions', pending.additions);
 }
 
 export function exportPack(items) {
