@@ -57,10 +57,12 @@ export async function pendingWardrobe() {
   try {
     const res = await fetch('./wardrobe/version.json', { cache: 'no-cache' });
     if (!res.ok) return null;
-    const { version, additions } = await res.json();
+    const { version, additions, photos = [] } = await res.json();
     const pending = {};
     if (version && local.get('wardrobe', 0) !== version) pending.version = version;
-    if (additions && local.get('additions', 0) !== additions) pending.additions = additions;
+    // `photos` lists items whose pictures were retaken (the new ones are JPG). A device still holding the old one opens additions once.
+    const old = additions && photos.length ? (await loadItems()).filter(i => photos.includes(i.id) && !local.get('photo:' + i.id, 0) && !i.image.startsWith('data:image/jpeg')).map(i => i.id) : [];
+    if (additions && (local.get('additions', 0) !== additions || old.length)) Object.assign(pending, { additions, photos: old });
     return Object.keys(pending).length ? pending : null;
   } catch { return null; } // offline: use what is already saved
 }
@@ -87,9 +89,15 @@ export async function openWardrobe(password, pending) {
     return { ...old, ...fixed, thumb: i.thumb, image: i.image, cut: i.cut, review: false };
   });
   changed.push(...added.filter(i => !mine.has(i.id) && !removed.has(i.id)));
+  // New pictures for an item you already have: your details and laundry status stay.
+  for (const i of added) {
+    const old = mine.get(i.id);
+    if (old && pending.photos?.includes(i.id)) changed.push({ ...old, thumb: i.thumb, image: i.image, cut: i.cut, review: false, kept: true });
+  }
   if (changed.length) await putMany(changed);
   if (pending.version) local.set('wardrobe', pending.version);
   if (pending.additions) local.set('additions', pending.additions);
+  pending.photos?.forEach(id => local.set('photo:' + id, 1));
 }
 
 export function exportPack(items) {

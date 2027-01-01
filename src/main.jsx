@@ -24,3 +24,17 @@ class Guard extends Component {
   }
 }
 createRoot(document.getElementById('root')).render(<Guard><App /></Guard>);
+
+// GitHub Pages lets phones keep an old page for a while. If a newer build is live, load it once.
+async function checkForUpdate() {
+  try {
+    const { build } = await (await fetch('./build.json', { cache: 'no-store' })).json();
+    if (!build || build === __BUILD__ || sessionStorage.getItem('mc:reloaded') === build) return;
+    sessionStorage.setItem('mc:reloaded', build);
+    const url = new URL(location.href);
+    url.searchParams.set('v', build);
+    location.replace(url);
+  } catch { /* offline: keep the current page */ }
+}
+checkForUpdate();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });

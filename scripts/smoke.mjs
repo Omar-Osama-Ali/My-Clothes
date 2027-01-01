@@ -28,6 +28,8 @@ try {
   await page.reload();
   await page.getByText('Open my closet').waitFor();
   note('PASS app renders after refresh');
+  const built = await page.evaluate(async () => (await (await fetch('./build.json', { cache: 'no-store' })).json()).build);
+  check(built === await page.evaluate(() => document.documentElement.dataset.build), `page is the newest build (${built})`);
   // The password is not in the repo, so check the lock itself, then test the app with fake items.
   const manifest = JSON.parse(readFileSync('public/wardrobe/version.json', 'utf8'));
   for (const name of ['wardrobe', ...(manifest.additions ? ['additions'] : [])]) {
